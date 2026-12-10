@@ -9,42 +9,26 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-A pixel-art octopus (holding a laptop and a wrench) swims around a 640x480 @ 60 Hz VGA screen.
+A coral-red pixel-art octopus (holding a laptop and a wrench) swims left and right across an
+underwater scene on a 640x480 @ 60 Hz VGA screen, bobbing up and down as it goes.
 
 - `hvsync_generator` produces the VGA timing from the 25.175 MHz clock and gives the current
   beam position (`pix_x`, `pix_y`).
 - The octopus is a 128x128, 1-bit-per-pixel bitmap stored in `bitmap_rom` (converted from a PNG).
   For each pixel, the design subtracts the octopus's position from the beam position and looks up
   that bit in the ROM.
-- Once per frame, the octopus moves 1 px (or 2 px in fast mode) diagonally and bounces off the
-  screen edges, like a screensaver.
-- Background patterns are computed on the fly from the beam position and a frame counter.
-  There is no frame buffer. The sea scene uses a triangle wave (a counter folded back on itself)
-  for a scrolling waterline with foam, and the same wave bends four depth bands of blue so the
-  whole sea ripples, above a sandy floor. In the sea, the octopus turns coral-red and bobs up and
-  down while it swims side to side.
+- Once per frame, the octopus moves 1 px sideways (turning at the screen edges), and its height
+  follows a triangle wave so it bobs about once a second.
+- The water is computed on the fly from the beam position and a frame counter; there is no frame
+  buffer. A triangle wave (a counter folded back on itself) makes a scrolling waterline with
+  foam, and the same wave bends four bands of blue that get darker with depth, so the whole sea
+  ripples. A sandy floor runs along the bottom.
 
 ## How to test
 
 Connect a [Tiny VGA PMOD](https://github.com/mole99/tiny-vga) to the output pins and a VGA
-monitor to the PMOD. Set the clock to 25.175 MHz and reset the design. The octopus appears
-in white on black and starts bouncing.
-
-Use the input switches to change what you see:
-
-| Input    | Effect                                                                 |
-|----------|------------------------------------------------------------------------|
-| `ui[0]`  | Tile: repeat the octopus over the whole screen                         |
-| `ui[1]`  | Change the octopus colour every time it bounces                        |
-| `ui[2]`  | Underwater sea scene (moving waves, sand); octopus bobs              |
-| `ui[3]`  | Checkerboard background                                                |
-| `ui[4]`  | Scrolling diagonal stripes background                                  |
-| `ui[5]`  | Animated rainbow octopus                                               |
-| `ui[6]`  | Fast: move 2 px per frame instead of 1                                 |
-| `ui[7]`  | Pause the octopus (backgrounds keep moving)                            |
-
-If several background switches are on, stripes win over checkerboard, and checkerboard wins over
-the sea scene.
+monitor to the PMOD. Set the clock to 25.175 MHz and reset the design. The underwater scene
+appears and the octopus starts swimming. No inputs are used.
 
 ## External hardware
 
