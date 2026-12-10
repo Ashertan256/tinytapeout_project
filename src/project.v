@@ -60,7 +60,7 @@ module tt_um_ashertan256_octopus (
   reg [9:0] logo_left;
   reg [9:0] logo_top;
   reg       dir_x;       // 1 = swimming right
-  reg [7:0] frame_cnt;   // counts frames, drives all the animation
+  reg [5:0] frame_cnt;   // counts frames (wraps every 64), drives all the animation
   reg [9:0] prev_y;
 
   // Bob: a triangle wave of 0..15, one cycle every 64 frames (about 1 s)
@@ -108,7 +108,7 @@ module tt_um_ashertan256_octopus (
   // Water scene (no multipliers, no tables: just a folded counter)
   // ------------------------------------------------------------------
   // One wave, scrolling left 2 px per frame: a triangle 0..31, 64 px long
-  wire [9:0] wave_x = pix_x + {1'b0, frame_cnt, 1'b0};
+  wire [5:0] wave_x = pix_x[5:0] + {frame_cnt[4:0], 1'b0};  // only 6 bits needed
   wire [4:0] tri_a  = wave_x[5] ? ~wave_x[4:0] : wave_x[4:0];
 
   // Waterline at rows 24..31 (only compares the low 6 bits, in the top 64 rows)
@@ -121,7 +121,8 @@ module tt_um_ashertan256_octopus (
   wire       sand    = (pix_y[8:6] == 3'b111);
 
   // 4 depth bands; their edges are bent by the same moving wave so the sea ripples
-  wire [9:0] wavy_y = pix_y + {5'b0, tri_a};
+  wire [8:0] wavy_y = pix_y[8:0] + {4'b0, tri_a};   // only bits [8:7] are used
+  wire _unused_wavy = &wavy_y[6:0];                 // mark the low bits as deliberately unused
 
   reg [5:0] sea_color;  // rrggbb
   always @(*) begin
