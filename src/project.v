@@ -7,8 +7,9 @@
  *
  *   ui_in[0]  tile     - repeat the octopus over the whole screen
  *   ui_in[1]  color    - change colour every time the octopus bounces
- *   ui_in[2]  sea      - underwater scene: moving waves, drifting ripples,
- *                        sandy floor, and the octopus bobs up and down
+ *   ui_in[2]  sea      - underwater scene: rolling waves, smooth deep-water
+ *                        gradient, sun rays, swaying seaweed, rising bubbles,
+ *                        sandy floor; the octopus turns coral-red and bobs
  *   ui_in[3]  checker  - checkerboard background
  *   ui_in[4]  stripes  - scrolling diagonal stripes background
  *   ui_in[5]  rainbow  - animated rainbow octopus
@@ -26,7 +27,7 @@ parameter DISPLAY_HEIGHT = 480;  // VGA display height
 
 `define COLOR_WHITE 3'd7
 
-module tt_um_vga_example (
+module tt_um_ashertan256_octopus (
     input  wire [7:0] ui_in,    // Dedicated inputs
     output wire [7:0] uo_out,   // Dedicated outputs
     input  wire [7:0] uio_in,   // IOs: Input path
@@ -89,11 +90,8 @@ module tt_um_vga_example (
   reg [2:0] color_index;
   wire [5:0] color;
 
-  // Bobbing (sea scene only): a triangle wave of 0..15 px, one cycle every 64 frames (~1 s)
-  wire [3:0] bob = frame_cnt[5] ? ~frame_cnt[4:1] : frame_cnt[4:1];
-
   wire [9:0] x = pix_x - logo_left;
-  wire [9:0] y = pix_y - logo_top - (cfg_sea ? {6'b0, bob} : 10'd0);
+  wire [9:0] y = pix_y - logo_top;
   wire logo_pixels = cfg_tile || (x[9:7] == 0 && y[9:7] == 0);
 
   bitmap_rom rom1 (
@@ -118,35 +116,77 @@ module tt_um_vga_example (
   wire checker_on = pix_x[5] ^ pix_y[5];
 
   // --- Sea scene -----------------------------------------------------
-  // Triangle waves (0..31) made from x position: no multipliers, no sine table.
-  wire [9:0] wave_x  = pix_x + {1'b0, frame_cnt, 1'b0};      // surface waves scroll left, 2 px/frame
-  wire [9:0] wave_x2 = pix_x - {2'b0, frame_cnt};            // ripples drift right, 1 px/frame
-  wire [4:0] tri_surf = wave_x[5]  ? ~wave_x[4:0]  : wave_x[4:0];
-  wire [4:0] tri_rip  = wave_x2[6] ? ~wave_x2[5:1] : wave_x2[5:1];
-  wire [4:0] tri_sand = pix_x[6]   ? ~pix_x[5:1]   : pix_x[5:1];   // still dunes
+  // Everything is built from triangle waves (a counter folded back on
+  // itself), so there are no multipliers and no sine tables.
 
-  wire [9:0] surface  = 10'd24 + {7'b0, tri_surf[4:2]};      // wavy waterline, rows 24..31
-  wire [9:0] wavy_y   = pix_y + {5'b0, tri_rip};             // rows bent by the ripple wave
-  wire [9:0] sand_top = 10'd452 - {7'b0, tri_sand[4:2]};     // rows 445..452
+  // Two waves of different length added together look less regular than one.
+  wire [9:0] wave_x  = pix_x + {1'b0, frame_cnt, 1'b0};      // short waves, scroll left 2 px/frame
+  wire [9:0] wave_x2 = pix_x - {2'b0, frame_cnt};            // long swell, drifts right 1 px/frame
+  wire [4:0] tri_a   = wave_x[5]  ? ~wave_x[4:0]  : wave_x[4:0];    // 0..31, 64 px long
+  wire [4:0] tri_b   = wave_x2[7] ? ~wave_x2[6:2] : wave_x2[6:2];   // 0..31, 256 px long
+  wire [4:0] tri_d   = pix_x[6]   ? ~pix_x[5:1]   : pix_x[5:1];     // still sand dunes
+
+  // Waterline at rows 18..32. It only ever lives in the top 64 rows, so
+  // compare just 6 bits there instead of a full 10-bit compare.
+  wire [5:0] surface = 6'd18 + {3'b0, tri_a[4:2]} + {3'b0, tri_b[4:2]};
+  wire       top64   = (pix_y[9:6] == 4'd0);
+  wire       sky     = top64 && (pix_y[5:0] < surface);
+  wire       foam    = top64 && (pix_y[5:0] < surface + 6'd2);
+
+  // Sand from row 448 down, with dunes up to 7 rows tall in rows 448..455.
+  wire       sand    = (pix_y[8:3] > 6'd56) || ((pix_y[8:3] == 6'd56) && (pix_y[2:0] >= ~tri_d[4:2]));
+
+  // Smooth depth gradient: 16 depth steps shown with 5 blues, using a
+  // 2x2 ordered dither to blend neighbouring shades. Band edges follow the swell.
+  wire [9:0] wavy_y = pix_y + {5'b0, tri_b};
+  wire [3:0] depth  = wavy_y[8:5];
+  wire [1:0] bayer  = {pix_x[0] ^ pix_y[0], pix_y[0]};     // 0 2 / 3 1 threshold pattern
+  wire [2:0] shade0 = {1'b0, depth[3:2]} + {2'b0, depth[1:0] > bayer};
+
+  // Sun rays: slanted light bands (reusing the stripes' diagonal counter),
+  // only in the upper water, one shade lighter.
+  wire ray   = (diag[7:6] == 2'b00) && !depth[3] && (shade0 != 3'd0);
+  wire [2:0] shade = shade0 - {2'b0, ray};
+
+  // Seaweed: 5 stalks that wiggle, the wiggle travelling up the stalk.
+  wire [4:0] sway_ph  = pix_y[7:3] + frame_cnt[6:2];
+  wire [3:0] tri_s    = sway_ph[4] ? ~sway_ph[3:0] : sway_ph[3:0];  // 0..15
+  wire [9:0] weed_x   = pix_x + {7'b0, tri_s[3:1]};                 // shift 0..7 px
+  // stalk heights: tops at rows 320 / 352 / 384 / 416 (small 4-bit compare)
+  wire weed = (weed_x[6:3] == 4'd5) && (pix_y[8:5] >= 4'd10 + {2'b0, pix_x[8:7]});
+
+  // Bubbles: round-ish 4x4 dots rising 2 px/frame above each stalk.
+  wire [9:0] bub_y  = pix_y + {1'b0, frame_cnt, 1'b0};
+  wire corner = ~(pix_x[1] ^ pix_x[0]) & ~(bub_y[1] ^ bub_y[0]);
+  wire bubble = (pix_x[6:2] == 5'd11) && (bub_y[5:2] == 4'd0) && !corner && (pix_y < 10'd320);
+
+  // Sand speckles
+  wire speck = pix_x[0] & pix_y[0] & (pix_x[3] ^ pix_y[2] ^ pix_x[5]);
 
   reg [5:0] sea_color;
   always @(*) begin
-    if (pix_y < surface)
-      sea_color = 6'b01_10_11;                 // sky
-    else if (pix_y < surface + 10'd2)
-      sea_color = 6'b11_11_11;                 // white foam on the waterline
-    else if (pix_y >= sand_top)
-      sea_color = 6'b10_10_01;                 // sand
-    else if (wavy_y[5:0] == 6'd0)
-      sea_color = 6'b00_10_11;                 // light ripple line every 64 rows
+    if (sky)
+      sea_color = 6'b01_10_11;                          // sky
+    else if (foam)
+      sea_color = 6'b11_11_11;                          // white foam on the waterline
+    else if (sand)
+      sea_color = speck ? 6'b11_11_10 : 6'b10_10_01;    // sand
+    else if (weed)
+      sea_color = weed_x[2] ? 6'b00_10_00 : 6'b01_11_01; // two-tone green stalk
+    else if (bubble)
+      sea_color = 6'b10_11_11;                          // pale bubble
     else
-      case (wavy_y[8:7])                       // deeper = darker, with wavy band edges
-        2'd0:    sea_color = 6'b00_01_11;
-        2'd1:    sea_color = 6'b00_01_10;
-        2'd2:    sea_color = 6'b00_00_10;
+      case (shade)
+        3'd0:    sea_color = 6'b00_10_11;
+        3'd1:    sea_color = 6'b00_01_11;
+        3'd2:    sea_color = 6'b00_01_10;
+        3'd3:    sea_color = 6'b00_00_10;
         default: sea_color = 6'b00_00_01;
       endcase
   end
+
+  // In the sea the octopus is its real coral-red (unless colour/rainbow is on)
+  wire [5:0] octo_color = (cfg_sea && !cfg_color && !cfg_rainbow) ? 6'b11_01_01 : color;
 
   reg [5:0] background;  // rrggbb
   always @(*) begin
@@ -172,9 +212,9 @@ module tt_um_vga_example (
       B <= 0;
       if (video_active) begin
         if (logo_pixels && pixel_value) begin
-          R <= color[5:4];
-          G <= color[3:2];
-          B <= color[1:0];
+          R <= octo_color[5:4];
+          G <= octo_color[3:2];
+          B <= octo_color[1:0];
         end else begin
           R <= background[5:4];
           G <= background[3:2];
@@ -191,6 +231,12 @@ module tt_um_vga_example (
   localparam [9:0] X_MAX = DISPLAY_WIDTH - LOGO_SIZE;   // 512
   localparam [9:0] Y_MAX = DISPLAY_HEIGHT - LOGO_SIZE;  // 352
   wire [9:0] step = cfg_fast ? 10'd2 : 10'd1;
+
+  // In the sea, the octopus bobs instead of bouncing vertically:
+  // 16 px down then 16 px up, 1 px every other frame (about one bob per second),
+  // while it keeps swimming side to side.
+  wire       go_down = cfg_sea ? frame_cnt[5] : dir_y;
+  wire [9:0] step_y  = cfg_sea ? {9'b0, frame_cnt[0]} : step;
 
   always @(posedge clk) begin
     if (~rst_n) begin
@@ -221,18 +267,18 @@ module tt_um_vga_example (
             end else logo_left <= logo_left - step;
           end
           // vertical
-          if (dir_y) begin
-            if (logo_top + step >= Y_MAX) begin
+          if (go_down) begin
+            if (logo_top + step_y >= Y_MAX) begin
               logo_top <= Y_MAX;
               dir_y <= 0;
               color_index <= color_index + 1;
-            end else logo_top <= logo_top + step;
+            end else logo_top <= logo_top + step_y;
           end else begin
-            if (logo_top <= step) begin
+            if (logo_top <= step_y) begin
               logo_top <= 0;
               dir_y <= 1;
               color_index <= color_index + 1;
-            end else logo_top <= logo_top - step;
+            end else logo_top <= logo_top - step_y;
           end
         end
       end
