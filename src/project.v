@@ -7,9 +7,8 @@
  *
  *   ui_in[0]  tile     - repeat the octopus over the whole screen
  *   ui_in[1]  color    - change colour every time the octopus bounces
- *   ui_in[2]  sea      - underwater scene: rolling waves, smooth deep-water
- *                        gradient, sun rays, swaying seaweed, rising bubbles,
- *                        sandy floor; the octopus turns coral-red and bobs
+ *   ui_in[2]  sea      - underwater scene: moving waves, rippling depth
+ *                        bands, sandy floor; the octopus turns coral-red and bobs
  *   ui_in[3]  checker  - checkerboard background
  *   ui_in[4]  stripes  - scrolling diagonal stripes background
  *   ui_in[5]  rainbow  - animated rainbow octopus
@@ -119,49 +118,23 @@ module tt_um_ashertan256_octopus (
   // Everything is built from triangle waves (a counter folded back on
   // itself), so there are no multipliers and no sine tables.
 
-  // Two waves of different length added together look less regular than one.
-  wire [9:0] wave_x  = pix_x + {1'b0, frame_cnt, 1'b0};      // short waves, scroll left 2 px/frame
-  wire [9:0] wave_x2 = pix_x - {2'b0, frame_cnt};            // long swell, drifts right 1 px/frame
-  wire [4:0] tri_a   = wave_x[5]  ? ~wave_x[4:0]  : wave_x[4:0];    // 0..31, 64 px long
-  wire [4:0] tri_b   = wave_x2[7] ? ~wave_x2[6:2] : wave_x2[6:2];   // 0..31, 256 px long
-  wire [4:0] tri_d   = pix_x[6]   ? ~pix_x[5:1]   : pix_x[5:1];     // still sand dunes
+  // One wave, scrolling left 2 px per frame.
+  wire [9:0] wave_x = pix_x + {1'b0, frame_cnt, 1'b0};
+  wire [4:0] tri_a  = wave_x[5] ? ~wave_x[4:0] : wave_x[4:0];      // 0..31, 64 px long
 
-  // Waterline at rows 18..32. It only ever lives in the top 64 rows, so
+  // Waterline at rows 24..31. It only ever lives in the top 64 rows, so
   // compare just 6 bits there instead of a full 10-bit compare.
-  wire [5:0] surface = 6'd18 + {3'b0, tri_a[4:2]} + {3'b0, tri_b[4:2]};
+  wire [5:0] surface = 6'd24 + {3'b0, tri_a[4:2]};
   wire       top64   = (pix_y[9:6] == 4'd0);
   wire       sky     = top64 && (pix_y[5:0] < surface);
   wire       foam    = top64 && (pix_y[5:0] < surface + 6'd2);
 
-  // Sand from row 448 down, with dunes up to 7 rows tall in rows 448..455.
-  wire       sand    = (pix_y[8:3] > 6'd56) || ((pix_y[8:3] == 6'd56) && (pix_y[2:0] >= ~tri_d[4:2]));
+  // Flat sandy floor from row 448 down (a constant compare is nearly free).
+  wire       sand    = (pix_y[8:6] == 3'b111);
 
-  // Smooth depth gradient: 16 depth steps shown with 5 blues, using a
-  // 2x2 ordered dither to blend neighbouring shades. Band edges follow the swell.
-  wire [9:0] wavy_y = pix_y + {5'b0, tri_b};
-  wire [3:0] depth  = wavy_y[8:5];
-  wire [1:0] bayer  = {pix_x[0] ^ pix_y[0], pix_y[0]};     // 0 2 / 3 1 threshold pattern
-  wire [2:0] shade0 = {1'b0, depth[3:2]} + {2'b0, depth[1:0] > bayer};
-
-  // Sun rays: slanted light bands (reusing the stripes' diagonal counter),
-  // only in the upper water, one shade lighter.
-  wire ray   = (diag[7:6] == 2'b00) && !depth[3] && (shade0 != 3'd0);
-  wire [2:0] shade = shade0 - {2'b0, ray};
-
-  // Seaweed: 5 stalks that wiggle, the wiggle travelling up the stalk.
-  wire [4:0] sway_ph  = pix_y[7:3] + frame_cnt[6:2];
-  wire [3:0] tri_s    = sway_ph[4] ? ~sway_ph[3:0] : sway_ph[3:0];  // 0..15
-  wire [9:0] weed_x   = pix_x + {7'b0, tri_s[3:1]};                 // shift 0..7 px
-  // stalk heights: tops at rows 320 / 352 / 384 / 416 (small 4-bit compare)
-  wire weed = (weed_x[6:3] == 4'd5) && (pix_y[8:5] >= 4'd10 + {2'b0, pix_x[8:7]});
-
-  // Bubbles: round-ish 4x4 dots rising 2 px/frame above each stalk.
-  wire [9:0] bub_y  = pix_y + {1'b0, frame_cnt, 1'b0};
-  wire corner = ~(pix_x[1] ^ pix_x[0]) & ~(bub_y[1] ^ bub_y[0]);
-  wire bubble = (pix_x[6:2] == 5'd11) && (bub_y[5:2] == 4'd0) && !corner && (pix_y < 10'd320);
-
-  // Sand speckles
-  wire speck = pix_x[0] & pix_y[0] & (pix_x[3] ^ pix_y[2] ^ pix_x[5]);
+  // Water gets darker in 4 bands with depth. The band edges are bent by
+  // the same moving wave, so the whole sea ripples.
+  wire [9:0] wavy_y = pix_y + {5'b0, tri_a};
 
   reg [5:0] sea_color;
   always @(*) begin
@@ -170,18 +143,13 @@ module tt_um_ashertan256_octopus (
     else if (foam)
       sea_color = 6'b11_11_11;                          // white foam on the waterline
     else if (sand)
-      sea_color = speck ? 6'b11_11_10 : 6'b10_10_01;    // sand
-    else if (weed)
-      sea_color = weed_x[2] ? 6'b00_10_00 : 6'b01_11_01; // two-tone green stalk
-    else if (bubble)
-      sea_color = 6'b10_11_11;                          // pale bubble
+      sea_color = 6'b10_10_01;                          // sand
     else
-      case (shade)
-        3'd0:    sea_color = 6'b00_10_11;
-        3'd1:    sea_color = 6'b00_01_11;
-        3'd2:    sea_color = 6'b00_01_10;
-        3'd3:    sea_color = 6'b00_00_10;
-        default: sea_color = 6'b00_00_01;
+      case (wavy_y[8:7])
+        2'd0:    sea_color = 6'b00_10_11;               // shallow
+        2'd1:    sea_color = 6'b00_01_11;
+        2'd2:    sea_color = 6'b00_01_10;
+        default: sea_color = 6'b00_00_10;               // deep
       endcase
   end
 

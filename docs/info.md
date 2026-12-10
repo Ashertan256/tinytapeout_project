@@ -19,10 +19,10 @@ A pixel-art octopus (holding a laptop and a wrench) swims around a 640x480 @ 60 
 - Once per frame, the octopus moves 1 px (or 2 px in fast mode) diagonally and bounces off the
   screen edges, like a screensaver.
 - Background patterns are computed on the fly from the beam position and a frame counter.
-  There is no frame buffer. The sea scene uses triangle waves (a counter folded back on itself)
-  for the waves, a 2x2 ordered dither to blend 5 shades of blue into a smooth gradient, slanted
-  sun rays, swaying seaweed, rising bubbles and a speckled sandy floor. In the sea, the octopus
-  turns coral-red and bobs up and down while it swims side to side.
+  There is no frame buffer. The sea scene uses a triangle wave (a counter folded back on itself)
+  for a scrolling waterline with foam, and the same wave bends four depth bands of blue so the
+  whole sea ripples, above a sandy floor. In the sea, the octopus turns coral-red and bobs up and
+  down while it swims side to side.
 
 ## How to test
 
@@ -36,7 +36,7 @@ Use the input switches to change what you see:
 |----------|------------------------------------------------------------------------|
 | `ui[0]`  | Tile: repeat the octopus over the whole screen                         |
 | `ui[1]`  | Change the octopus colour every time it bounces                        |
-| `ui[2]`  | Underwater sea scene (waves, sun rays, seaweed, bubbles); octopus bobs |
+| `ui[2]`  | Underwater sea scene (moving waves, sand); octopus bobs              |
 | `ui[3]`  | Checkerboard background                                                |
 | `ui[4]`  | Scrolling diagonal stripes background                                  |
 | `ui[5]`  | Animated rainbow octopus                                               |
