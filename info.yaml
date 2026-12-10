@@ -4,7 +4,7 @@ project:
   title:        "Swimming Octopus"      # Project title
   author:       "Ashertan256"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "A pixel-art octopus swimming and bobbing in an animated underwater VGA scene"      # One line description of what your project does
+  description:  "A pixel-art octopus swimming and bobbing in an animated underwater VGA scene, with button controls"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     25175000       # Clock frequency in Hz (or 0 if not applicable)
 
@@ -23,14 +23,14 @@ project:
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 pinout:
   # Inputs
-  ui[0]: ""
-  ui[1]: ""
-  ui[2]: ""
-  ui[3]: ""
-  ui[4]: ""
-  ui[5]: ""
-  ui[6]: ""
-  ui[7]: ""
+  ui[0]: "colour bit 0"
+  ui[1]: "colour bit 1"
+  ui[2]: "night"
+  ui[3]: "calm water"
+  ui[4]: "no bobbing"
+  ui[5]: "mirror"
+  ui[6]: "pause"
+  ui[7]: "rainbow"
 
   # Outputs
   uo[0]: "R1"

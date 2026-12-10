@@ -9,7 +9,7 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-A coral-red pixel-art octopus (holding a laptop and a wrench) swims left and right across an
+A pixel-art octopus (holding a laptop and a wrench) swims left and right across an
 underwater scene on a 640x480 @ 60 Hz VGA screen, bobbing up and down as it goes.
 
 - `hvsync_generator` produces the VGA timing from the 25.175 MHz clock and gives the current
@@ -28,7 +28,19 @@ underwater scene on a 640x480 @ 60 Hz VGA screen, bobbing up and down as it goes
 
 Connect a [Tiny VGA PMOD](https://github.com/mole99/tiny-vga) to the output pins and a VGA
 monitor to the PMOD. Set the clock to 25.175 MHz and reset the design. The underwater scene
-appears and the octopus starts swimming. No inputs are used.
+appears and the coral octopus starts swimming.
+
+Use the input switches to change what you see:
+
+| Input          | Effect                                                     |
+|----------------|------------------------------------------------------------|
+| `ui[1:0]`      | Octopus colour: 00 coral, 01 white, 10 yellow, 11 green    |
+| `ui[2]`        | Night: the sea is drawn at half brightness                 |
+| `ui[3]`        | Calm: the waves stop moving                                |
+| `ui[4]`        | No bobbing: the octopus stays level                        |
+| `ui[5]`        | Mirror: the octopus faces the other way                    |
+| `ui[6]`        | Pause: the octopus stops swimming (it still bobs)          |
+| `ui[7]`        | Rainbow: colour bands scroll through the octopus           |
 
 ## External hardware
 

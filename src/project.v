@@ -3,10 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  * Author: Uri Shaked
  *
- * Swimming octopus: a coral-red octopus swims left and right across an
- * underwater scene, bobbing up and down. The scene has a scrolling
- * waterline with foam, rippling bands of blue that get darker with depth,
- * and a sandy floor. No inputs are used.
+ * Swimming octopus: an octopus swims left and right across an underwater
+ * scene, bobbing up and down. The scene has a scrolling waterline with
+ * foam, rippling bands of blue that get darker with depth, and a sandy floor.
+ *
+ * Buttons (each one is only a few gates, to keep the tile small):
+ *   ui_in[1:0]  octopus colour: 00 coral, 01 white, 10 yellow, 11 green
+ *   ui_in[2]    night: the sea is drawn at half brightness
+ *   ui_in[3]    calm: the waves stop moving
+ *   ui_in[4]    no bobbing: the octopus stays level
+ *   ui_in[5]    mirror: the octopus faces the other way
+ *   ui_in[6]    pause: the octopus stops swimming
+ *   ui_in[7]    rainbow: colour bands scroll through the octopus
  */
 
 `default_nettype none
@@ -41,8 +49,17 @@ module tt_um_ashertan256_octopus (
   assign uio_out = 0;
   assign uio_oe  = 0;
 
+  // Buttons
+  wire [1:0] btn_color   = ui_in[1:0];
+  wire       btn_night   = ui_in[2];
+  wire       btn_calm    = ui_in[3];
+  wire       btn_nobob   = ui_in[4];
+  wire       btn_mirror  = ui_in[5];
+  wire       btn_pause   = ui_in[6];
+  wire       btn_rainbow = ui_in[7];
+
   // Suppress unused signals warning
-  wire _unused_ok = &{ena, ui_in, uio_in};
+  wire _unused_ok = &{ena, uio_in};
 
   hvsync_generator vga_sync_gen (
       .clk(clk),
@@ -77,14 +94,17 @@ module tt_um_ashertan256_octopus (
       prev_y <= pix_y;
       if (pix_y == 0 && prev_y != pix_y) begin   // once per frame
         frame_cnt <= frame_cnt + 1;
-        logo_top  <= 10'd176 + {6'b0, bob};      // bob around the middle of the screen
-        // swim left and right, turning at the screen edges
-        if (dir_x) begin
-          if (logo_left == X_MAX - 1) dir_x <= 0;
-          logo_left <= logo_left + 1;
-        end else begin
-          if (logo_left == 1) dir_x <= 1;
-          logo_left <= logo_left - 1;
+        // bob around the middle of the screen (or stay level)
+        logo_top  <= 10'd176 + {6'b0, btn_nobob ? 4'd0 : bob};
+        // swim left and right, turning at the screen edges (unless paused)
+        if (!btn_pause) begin
+          if (dir_x) begin
+            if (logo_left == X_MAX - 1) dir_x <= 0;
+            logo_left <= logo_left + 1;
+          end else begin
+            if (logo_left == 1) dir_x <= 1;
+            logo_left <= logo_left - 1;
+          end
         end
       end
     end
@@ -99,7 +119,7 @@ module tt_um_ashertan256_octopus (
   wire pixel_value;
 
   bitmap_rom rom1 (
-      .x(x[6:0]),
+      .x(x[6:0] ^ {7{btn_mirror}}),   // mirror: read the bitmap right-to-left
       .y(y[6:0]),
       .pixel(pixel_value)
   );
@@ -108,7 +128,9 @@ module tt_um_ashertan256_octopus (
   // Water scene (no multipliers, no tables: just a folded counter)
   // ------------------------------------------------------------------
   // One wave, scrolling left 2 px per frame: a triangle 0..31, 64 px long
-  wire [5:0] wave_x = pix_x[5:0] + {frame_cnt[4:0], 1'b0};  // only 6 bits needed
+  // (calm: the wave stops scrolling)
+  wire [4:0] wave_t = btn_calm ? 5'd0 : frame_cnt[4:0];
+  wire [5:0] wave_x = pix_x[5:0] + {wave_t, 1'b0};           // only 6 bits needed
   wire [4:0] tri_a  = wave_x[5] ? ~wave_x[4:0] : wave_x[4:0];
 
   // Waterline at rows 24..31 (only compares the low 6 bits, in the top 64 rows)
@@ -141,6 +163,20 @@ module tt_um_ashertan256_octopus (
       endcase
   end
 
+  // Night: halve every colour channel (11->01, 10->01, 01->00) - just wiring
+  wire [5:0] sea_out = btn_night ? {1'b0, sea_color[5], 1'b0, sea_color[3], 1'b0, sea_color[1]}
+                                 : sea_color;
+
+  // Octopus colour: chosen by the buttons, or rainbow bands (32 rows each)
+  // that scroll down through the octopus.
+  wire [1:0] color_sel = btn_rainbow ? (y[6:5] + frame_cnt[5:4]) : btn_color;
+  // (a continuous assign, so simulators evaluate it even when the buttons
+  //  never change - an always @(*) block would stay undefined until one does)
+  wire [5:0] octo_color = (color_sel == 2'd0) ? 6'b11_01_01 :   // coral
+                          (color_sel == 2'd1) ? 6'b11_11_11 :   // white
+                          (color_sel == 2'd2) ? 6'b11_11_00 :   // yellow
+                                                6'b01_11_01;    // green
+
   // ------------------------------------------------------------------
   // RGB output (registered)
   // ------------------------------------------------------------------
@@ -150,9 +186,9 @@ module tt_um_ashertan256_octopus (
     end else if (!video_active) begin
       {R, G, B} <= 6'b0;
     end else if (in_box && pixel_value) begin
-      {R, G, B} <= 6'b11_01_01;                // coral-red octopus
+      {R, G, B} <= octo_color;
     end else begin
-      {R, G, B} <= sea_color;
+      {R, G, B} <= sea_out;
     end
   end
 
